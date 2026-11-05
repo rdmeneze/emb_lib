@@ -45,6 +45,7 @@ typedef struct _emblib_crash_record_t {
     uint32_t fault_status;
     uint32_t fault_status2;
     uint32_t fault_address;
+    uint32_t uptime_s;  // since boot: the clock may not be usable inside a fault
     char msg[EMBLIB_CRASH_RECORD_MSG_LEN];
     uint32_t crc;
 } emblib_crash_record_t;
