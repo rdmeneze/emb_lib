@@ -69,6 +69,32 @@ TEST(crash_record_test, corruption_detected) {
     EXPECT_FALSE(emblib_crash_record_is_valid(&rec));
 }
 
+TEST(crash_record_test, magic_is_the_commit_marker) {
+    emblib_crash_record_t rec{};
+    const emblib_crash_record_t data = make_fault(0x08001234u);
+    ASSERT_TRUE(emblib_crash_record_save(&rec, &data));
+
+    // a save cut short before the last store: body and CRC done, no magic
+    rec.magic = 0;
+    EXPECT_FALSE(emblib_crash_record_is_valid(&rec));
+
+    // the CRC does not cover the magic, so writing it completes the record
+    rec.magic = EMBLIB_CRASH_RECORD_MAGIC;
+    EXPECT_TRUE(emblib_crash_record_is_valid(&rec));
+}
+
+TEST(crash_record_test, interrupted_save_is_overwritten) {
+    emblib_crash_record_t rec{};
+    const emblib_crash_record_t first = make_fault(0x08001111u);
+    const emblib_crash_record_t second = make_fault(0x08002222u);
+    ASSERT_TRUE(emblib_crash_record_save(&rec, &first));
+    rec.magic = 0;  // the first save never committed
+
+    EXPECT_TRUE(emblib_crash_record_save(&rec, &second));
+    EXPECT_TRUE(emblib_crash_record_is_valid(&rec));
+    EXPECT_EQ(rec.pc, 0x08002222u);
+}
+
 TEST(crash_record_test, msg_always_terminated) {
     emblib_crash_record_t rec{};
     emblib_crash_record_t data = make_fault(0);
