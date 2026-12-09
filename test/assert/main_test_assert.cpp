@@ -88,6 +88,10 @@ TEST_F(AssertTest, assert_inside_handler_does_not_recurse) {
     emblib_assert_set_handler(nested_handler);
     EXPECT_TRUE(EMBLIB_ASSERT(1 == 2));
     EXPECT_EQ(handler_calls, 1);
+
+    // the guard is released afterwards: the next assert reports again
+    EXPECT_TRUE(EMBLIB_ASSERT(1 == 2));
+    EXPECT_EQ(handler_calls, 2);
 }
 
 TEST_F(AssertTest, no_strings_keeps_file_and_line_only) {

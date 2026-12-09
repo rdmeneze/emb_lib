@@ -2,6 +2,13 @@
 #include <stddef.h>
 #include <string.h>
 
+#if !defined(__STDC_NO_ATOMICS__)
+#include <stdatomic.h>
+#define CRASH_RECORD_BARRIER() atomic_signal_fence(memory_order_seq_cst)
+#else
+#define CRASH_RECORD_BARRIER() __asm__ volatile("" ::: "memory")
+#endif
+
 // CRC-32 (IEEE 802.3), bitwise to avoid a 1 KB table in flash
 static uint32_t crash_record_crc32(const void *data, size_t len) {
     const uint8_t *p = (const uint8_t *) data;
@@ -17,8 +24,12 @@ static uint32_t crash_record_crc32(const void *data, size_t len) {
     return ~crc;
 }
 
+// the magic is the commit marker, so it stays out of the CRC
+#define CRASH_RECORD_BODY_START offsetof(emblib_crash_record_t, reason)
+#define CRASH_RECORD_BODY_LEN (offsetof(emblib_crash_record_t, crc) - CRASH_RECORD_BODY_START)
+
 static uint32_t crash_record_compute_crc(const emblib_crash_record_t *rec) {
-    return crash_record_crc32(rec, offsetof(emblib_crash_record_t, crc));
+    return crash_record_crc32((const uint8_t *) rec + CRASH_RECORD_BODY_START, CRASH_RECORD_BODY_LEN);
 }
 
 bool emblib_crash_record_is_valid(const emblib_crash_record_t *rec) {
@@ -30,12 +41,21 @@ bool emblib_crash_record_save(emblib_crash_record_t *rec, const emblib_crash_rec
         return false;
     }
 
-    // invalidate first: if we are interrupted halfway the record reads as empty
+    /*
+     * The magic is written last, as a commit marker: if the save is cut short
+     * (a reset, or a fault inside the fault handler) the record reads as empty.
+     * The compiler barriers keep the stores in this order; the CPU itself does
+     * not reorder them as seen by code on the same core, which is the only one
+     * that reads the record (on the next boot).
+     */
     rec->magic = 0;
-    memcpy(rec, data, offsetof(emblib_crash_record_t, crc));
+    CRASH_RECORD_BARRIER();
+    memcpy((uint8_t *) rec + CRASH_RECORD_BODY_START, (const uint8_t *) data + CRASH_RECORD_BODY_START,
+           CRASH_RECORD_BODY_LEN);
     rec->msg[EMBLIB_CRASH_RECORD_MSG_LEN - 1] = 0;
-    rec->magic = EMBLIB_CRASH_RECORD_MAGIC;
     rec->crc = crash_record_compute_crc(rec);
+    CRASH_RECORD_BARRIER();
+    rec->magic = EMBLIB_CRASH_RECORD_MAGIC;
 
     return true;
 }
